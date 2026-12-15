@@ -11,12 +11,13 @@ jobs:
     steps:
       - name: Download repository
         run: |
-          curl -L -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+          curl -fL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
             "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.ref_name }}" \
             -o repo.zip
           unzip -q repo.zip
-          mv ${GITHUB_REPOSITORY#*/}-*/* .
-          rm -rf repo.zip ${GITHUB_REPOSITORY#*/}-*
+          DIR_NAME=$(find . -maxdepth 1 -type d -name "*-${GITHUB_REPOSITORY#*/}-*" | head -n 1)
+          cp -r "$DIR_NAME"/. .
+          rm -rf repo.zip "$DIR_NAME"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
