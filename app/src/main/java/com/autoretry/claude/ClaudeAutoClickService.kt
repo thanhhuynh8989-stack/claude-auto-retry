@@ -26,7 +26,7 @@ class ClaudeAutoClickService : AccessibilityService() {
 
         fun activateRetryMode() {
             isRetryActive = true
-            retryDeadline = System.currentTimeMillis() + 30_000L // Quét tối đa 30 giây
+            retryDeadline = System.currentTimeMillis() + 30_000L
             instance?.startPollingRetry()
         }
 
@@ -49,7 +49,6 @@ class ClaudeAutoClickService : AccessibilityService() {
             return
         }
 
-        // Chế độ tự động đọc giờ reset khi đang mở app Claude
         if (AlarmScheduler.isAutoDetectEnabled(this)) {
             val root = rootInActiveWindow ?: return
             detectResetMessageAndSchedule(root)
@@ -73,11 +72,10 @@ class ClaudeAutoClickService : AccessibilityService() {
             val root = rootInActiveWindow
             if (root != null && findAndClickRetry(root)) {
                 isRetryActive = false
-                Toast.makeText(applicationContext, "Đã tự động bấm Retry Claude!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(applicationContext, "Đã tự động bấm Thử lại (Retry)!", Toast.LENGTH_SHORT).show()
                 return
             }
 
-            // Thử lại mỗi 1.5 giây nếu trang chưa tải xong
             handler.postDelayed(this, 1500L)
         }
     }
@@ -90,8 +88,9 @@ class ClaudeAutoClickService : AccessibilityService() {
 
         val isTargetLabel = text == "retry" || text == "thử lại" ||
                 text == "regenerate" || text == "tạo lại" ||
+                text == "gửi lại" ||
                 desc.contains("retry") || desc.contains("thử lại") ||
-                desc.contains("regenerate")
+                desc.contains("regenerate") || desc.contains("tạo lại")
 
         if (isTargetLabel && clickNodeOrParent(node)) {
             return true
@@ -113,7 +112,6 @@ class ClaudeAutoClickService : AccessibilityService() {
             }
             current = current.parent
         }
-        // Fallback: Bấm theo tọa độ tâm của nút nếu hệ thống chặn ACTION_CLICK trực tiếp
         val rect = Rect()
         node.getBoundsInScreen(rect)
         if (!rect.isEmpty) {
@@ -127,21 +125,21 @@ class ClaudeAutoClickService : AccessibilityService() {
         val allTexts = mutableListOf<String>()
         collectTexts(root, allTexts)
         val joined = allTexts.joinToString(" | ")
-
-        // Kiểm tra xem trên màn hình có thông báo giới hạn của Claude không
         val lower = joined.lowercase()
-        val isLimitNotice = lower.contains("limit") || lower.contains("reset") ||
-                lower.contains("available at") || lower.contains("try again") ||
-                lower.contains("giới hạn") || lower.contains("thử lại lúc")
 
-        if (!isLimitNotice) return
+        // Nhận diện thông báo giới hạn bằng cả tiếng Việt và tiếng Anh
+        val limitKeywords = listOf(
+            "limit", "reset", "available at", "try again", "usage",
+            "giới hạn", "hết lượt", "thử lại lúc", "thử lại sau",
+            "đặt lại", "khôi phục", "quay lại sau", "vượt quá"
+        )
+        if (limitKeywords.none { lower.contains(it) }) return
 
         val parsedTargetMillis = parseResetTimeFromText(joined) ?: return
 
-        // Tránh đặt trùng lặp liên tục cho cùng 1 mốc thời gian (chênh lệch dưới 2 phút)
         if (kotlin.math.abs(parsedTargetMillis - lastAutoScheduledResetTime) < 120_000L) return
 
-        // Cộng thêm 1 phút dự phòng (buffer) để chắc chắn Claude đã mở khóa token
+        // Cộng thêm 1 phút dự phòng (buffer)
         val safeTargetMillis = parsedTargetMillis + 60_000L
         if (AlarmScheduler.scheduleAt(this, safeTargetMillis)) {
             lastAutoScheduledResetTime = parsedTargetMillis
@@ -159,16 +157,19 @@ class ClaudeAutoClickService : AccessibilityService() {
     }
 
     private fun parseResetTimeFromText(text: String): Long? {
-        // Mẫu 1: Giờ cụ thể như "4:30 PM", "11:15 AM", "16:45"
-        val timePattern = Pattern.compile("\\b(\\d{1,2}):(\\d{2})\\s*(AM|PM|am|pm)?\\b")
+        // 1. Giờ cụ thể: "4:30 PM", "4:30 CH", "11:15 SA", "16:45"
+        val timePattern = Pattern.compile(
+            "\\b(\\d{1,2}):(\\d{2})\\s*(AM|PM|SA|CH)?\\b",
+            Pattern.CASE_INSENSITIVE
+        )
         val matcher = timePattern.matcher(text)
         if (matcher.find()) {
             var hour = matcher.group(1)?.toIntOrNull() ?: return null
             val minute = matcher.group(2)?.toIntOrNull() ?: return null
-            val ampm = matcher.group(3)?.uppercase()
+            val period = matcher.group(3)?.uppercase()
 
-            if (ampm == "PM" && hour < 12) hour += 12
-            if (ampm == "AM" && hour == 12) hour = 0
+            if ((period == "PM" || period == "CH") && hour < 12) hour += 12
+            if ((period == "AM" || period == "SA") && hour == 12) hour = 0
             if (hour !in 0..23 || minute !in 0..59) return null
 
             val cal = Calendar.getInstance().apply {
@@ -182,12 +183,32 @@ class ClaudeAutoClickService : AccessibilityService() {
             return cal.timeInMillis
         }
 
-        // Mẫu 2: Khoảng thời gian tương đối như "in 2 hours", "in 45 minutes"
-        val relPattern = Pattern.compile("\\bin\\s+(\\d+)\\s+(hour|hours|minute|minutes|min|mins)\\b", Pattern.CASE_INSENSITIVE)
-        val relMatcher = relPattern.matcher(text)
-        if (relMatcher.find()) {
-            val amount = relMatcher.group(1)?.toLongOrNull() ?: return null
-            val unit = relMatcher.group(2)?.lowercase() ?: return null
+        // 2. Thời gian tương đối tiếng Việt: "sau 2 giờ", "2 tiếng nữa", "sau 45 phút", "30 phút nữa"
+        val viRelPattern = Pattern.compile(
+            "(?:sau|trong)\\s+(\\d+)\\s+(giờ|tiếng|phút)|\\b(\\d+)\\s+(giờ|tiếng|phút)\\s+nữa\\b",
+            Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE
+        )
+        val viMatcher = viRelPattern.matcher(text)
+        if (viMatcher.find()) {
+            val amount = (viMatcher.group(1) ?: viMatcher.group(3))?.toLongOrNull() ?: return null
+            val unit = (viMatcher.group(2) ?: viMatcher.group(4))?.lowercase() ?: return null
+            val addMillis = if (unit == "giờ" || unit == "tiếng") {
+                amount * 3_600_000L
+            } else {
+                amount * 60_000L
+            }
+            return System.currentTimeMillis() + addMillis
+        }
+
+        // 3. Thời gian tương đối tiếng Anh: "in 2 hours", "in 45 minutes"
+        val enRelPattern = Pattern.compile(
+            "\\bin\\s+(\\d+)\\s+(hour|hours|minute|minutes|min|mins)\\b",
+            Pattern.CASE_INSENSITIVE
+        )
+        val enMatcher = enRelPattern.matcher(text)
+        if (enMatcher.find()) {
+            val amount = enMatcher.group(1)?.toLongOrNull() ?: return null
+            val unit = enMatcher.group(2)?.lowercase() ?: return null
             val addMillis = if (unit.startsWith("hour")) amount * 3_600_000L else amount * 60_000L
             return System.currentTimeMillis() + addMillis
         }
