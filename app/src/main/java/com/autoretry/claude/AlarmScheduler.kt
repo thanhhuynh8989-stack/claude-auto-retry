@@ -13,6 +13,7 @@ object AlarmScheduler {
     private const val PREFS_NAME = "claude_auto_retry_prefs"
     private const val KEY_TARGET_TIME = "target_time_millis"
     private const val KEY_AUTO_DETECT = "auto_detect_enabled"
+    private const val KEY_UNLOCK_PIN = "device_unlock_pin"
     private const val REQUEST_CODE = 1001
 
     fun scheduleAt(context: Context, targetTimeMillis: Long): Boolean {
@@ -75,6 +76,18 @@ object AlarmScheduler {
     fun isAutoDetectEnabled(context: Context): Boolean {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_AUTO_DETECT, true)
+    }
+
+    fun setUnlockPin(context: Context, pin: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_UNLOCK_PIN, pin.trim())
+            .apply()
+    }
+
+    fun getUnlockPin(context: Context): String {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_UNLOCK_PIN, "") ?: ""
     }
 
     fun formatTime(millis: Long): String {
