@@ -18,24 +18,29 @@ class AlarmReceiver : BroadcastReceiver() {
             PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
             "ClaudeAutoRetry::WakeLock"
         )
-        wakeLock.acquire(25_000L)
+        wakeLock.acquire(35_000L)
 
-        // 2. Xóa lịch cũ đã hoàn thành
+        // 2. Xóa lịch đã hoàn thành
         AlarmScheduler.cancel(context)
 
-        // 3. Kích hoạt trạng thái chờ bấm nút trên AccessibilityService
+        // 3. Kích hoạt trạng thái chờ mở chat trên cùng & bấm nút Retry
         ClaudeAutoClickService.activateRetryMode()
 
-        // 4. Kiểm tra nếu màn hình đang khóa (dạng vuốt) -> Yêu cầu Service vuốt mở khóa trước
+        // 4. Kiểm tra trạng thái khóa màn hình
         val km = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        val delayBeforeLaunch = if (km.isKeyguardLocked) {
-            ClaudeAutoClickService.requestSwipeUnlock()
-            1200L
-        } else {
-            200L
-        }
+        val savedPin = AlarmScheduler.getUnlockPin(context)
 
-        // 5. Mở ứng dụng Claude
+        if (km.isKeyguardLocked) {
+            ClaudeAutoClickService.requestUnlockWithPin(savedPin)
+            // Nếu có mã PIN, chờ khoảng 3.5 giây để vuốt và bấm đủ các phím số rồi mới mở Claude
+            val launchDelay = if (savedPin.isNotEmpty()) 3800L else 1200L
+            launchClaudeDelayed(context, launchDelay)
+        } else {
+            launchClaudeDelayed(context, 300L)
+        }
+    }
+
+    private fun launchClaudeDelayed(context: Context, delayMillis: Long) {
         Handler(Looper.getMainLooper()).postDelayed({
             val launchIntent = context.packageManager.getLaunchIntentForPackage("com.anthropic.claude")
             if (launchIntent != null) {
@@ -44,6 +49,6 @@ class AlarmReceiver : BroadcastReceiver() {
             } else {
                 Toast.makeText(context, "Chưa cài đặt ứng dụng Claude!", Toast.LENGTH_LONG).show()
             }
-        }, delayBeforeLaunch)
+        }, delayMillis)
     }
 }
