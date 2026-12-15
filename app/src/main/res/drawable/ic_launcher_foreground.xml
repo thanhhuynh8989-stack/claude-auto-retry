@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Vòng mũi tên Retry -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30C40.75,30 30,40.75 30,54h6c0,-9.94 8.06,-18 18,-18c4.97,0 9.47,2.02 12.73,5.27L60,48h18V30l-6.97,6.97C66.66,32.65 60.64,30 54,30zM72,54c0,9.94 -8.06,18 -18,18c-4.97,0 -9.47,-2.02 -12.73,-5.27L48,60H30v18l6.97,-6.97C41.34,75.35 47.36,78 54,78c13.25,0 24,-10.75 24,-24H72z" />
+    <!-- Tia sét ở tâm -->
+    <path
+        android:fillColor="#FFF3E0"
+        android:pathData="M55.5,43L47,55.5h6L51.5,65L60,52.5h-6L55.5,43z" />
+</vector>
