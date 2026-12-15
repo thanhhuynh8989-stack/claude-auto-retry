@@ -11,9 +11,11 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -37,7 +39,7 @@ class MainActivity : Activity() {
 
         tvStatus = TextView(this).apply {
             textSize = 15f
-            setPadding(0, 0, 0, 32)
+            setPadding(0, 0, 0, 24)
         }
 
         val btnAccessibility = Button(this).apply {
@@ -62,24 +64,33 @@ class MainActivity : Activity() {
             }
         }
 
-        val btnAlarmPerm = Button(this).apply {
-            text = "3. Cấp quyền Hẹn giờ chính xác"
+        // Khu vực nhập mã PIN mở khóa màn hình
+        val tvPinLabel = TextView(this).apply {
+            text = "Mã PIN mở khóa màn hình (để trống nếu không dùng):"
+            textSize = 14f
+            setPadding(0, 24, 0, 8)
+        }
+
+        val etPin = EditText(this).apply {
+            hint = "Nhập 4 hoặc 6 số PIN..."
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            setText(AlarmScheduler.getUnlockPin(this@MainActivity))
+        }
+
+        val btnSavePin = Button(this).apply {
+            text = "LƯU MÃ PIN MỞ KHÓA"
             setOnClickListener {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                        data = Uri.parse("package:$packageName")
-                    }
-                    startActivity(intent)
-                } else {
-                    Toast.makeText(this@MainActivity, "Thiết bị đã hỗ trợ sẵn!", Toast.LENGTH_SHORT).show()
-                }
+                val pin = etPin.text.toString().trim()
+                AlarmScheduler.setUnlockPin(this@MainActivity, pin)
+                val msg = if (pin.isEmpty()) "Đã xóa mã PIN mở khóa" else "Đã lưu mã PIN (${pin.length} số)"
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
             }
         }
 
         val cbAutoDetect = CheckBox(this).apply {
             text = "Tự động đọc giờ reset khi mở Claude"
             isChecked = AlarmScheduler.isAutoDetectEnabled(this@MainActivity)
-            setPadding(0, 24, 0, 24)
+            setPadding(0, 24, 0, 16)
             setOnCheckedChangeListener { _, isChecked ->
                 AlarmScheduler.setAutoDetectEnabled(this@MainActivity, isChecked)
             }
@@ -111,9 +122,9 @@ class MainActivity : Activity() {
                 val target = System.currentTimeMillis() + 5_000L
                 if (AlarmScheduler.scheduleAt(this@MainActivity, target)) {
                     updateStatus()
-                    Toast.makeText(this@MainActivity, "Tắt màn hình hoặc chờ 5 giây để xem tool chạy!", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Tắt màn hình ngay để test mở khóa PIN & bấm Retry!", Toast.LENGTH_LONG).show()
                 } else {
-                    Toast.makeText(this@MainActivity, "Vui lòng bấm nút số 3 để cấp quyền hẹn giờ trước!", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Chưa có quyền đặt báo thức chính xác!", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -121,7 +132,9 @@ class MainActivity : Activity() {
         layout.addView(tvStatus)
         layout.addView(btnAccessibility)
         layout.addView(btnBattery)
-        layout.addView(btnAlarmPerm)
+        layout.addView(tvPinLabel)
+        layout.addView(etPin)
+        layout.addView(btnSavePin)
         layout.addView(cbAutoDetect)
         layout.addView(timePicker)
         layout.addView(btnSchedule)
@@ -146,7 +159,7 @@ class MainActivity : Activity() {
     private fun scheduleManual(hour: Int, minute: Int) {
         val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-            Toast.makeText(this, "Vui lòng bấm nút số 3 để cấp quyền hẹn giờ trước!", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Chưa có quyền đặt báo thức chính xác!", Toast.LENGTH_LONG).show()
             return
         }
 
